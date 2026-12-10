@@ -31,10 +31,6 @@ const (
 	LabelUnknownAgent = "mys-agent-unknown"
 )
 
-// maxAgentValueBytes bounds the raw MYS_AGENT value copied into every
-// audit row.
-const maxAgentValueBytes = 64
-
 // Detail is serialised into the audit log's actor_detail column.
 type Detail struct {
 	Kind       Kind     `json:"kind"`
@@ -45,9 +41,13 @@ type Detail struct {
 	TTY        bool     `json:"tty"`
 	EnvFlags   []string `json:"env_flags,omitempty"`
 	Executable string   `json:"executable,omitempty"`
-	Override   string   `json:"override,omitempty"`  // --requester value if any
-	MysAgent   *string  `json:"mys_agent,omitempty"` // raw MYS_AGENT; nil = unset
-	Reason     string   `json:"reason,omitempty"`    // human-readable classification reason
+	Override   string   `json:"override,omitempty"` // --requester value if any
+	Reason     string   `json:"reason,omitempty"`   // human-readable classification reason
+	// MysAgent is LabelQwen or, for any other MYS_AGENT value,
+	// LabelUnknownAgent plus the value's length: a misconfigured wrapper may
+	// pass a token, which must never reach the audit log. Empty = unset.
+	MysAgent    string `json:"mys_agent,omitempty"`
+	MysAgentLen int    `json:"mys_agent_len,omitempty"`
 }
 
 // Identify classifies the current caller.
@@ -64,10 +64,10 @@ func Identify(override string) Detail {
 	d.PPIDChain = parentChain(d.PPID)
 	d.EnvFlags = detectEnvFlags()
 	if v, ok := os.LookupEnv(EnvAgent); ok {
-		if len(v) > maxAgentValueBytes {
-			v = v[:maxAgentValueBytes]
+		d.MysAgent = LabelQwen
+		if v != LabelQwen {
+			d.MysAgent, d.MysAgentLen = LabelUnknownAgent, len(v)
 		}
-		d.MysAgent = &v
 	}
 
 	d.Kind, d.AgentLabel, d.Reason = classify(d, override)
@@ -80,8 +80,8 @@ func Identify(override string) Detail {
 // It can only *escalate* to AI or stay at AI — this prevents a compromised
 // agent from setting `--requester human` to bypass policy.
 func classify(d Detail, override string) (Kind, string, string) {
-	if d.MysAgent != nil {
-		return classifyMysAgent(*d.MysAgent, override)
+	if d.MysAgent != "" {
+		return classifyMysAgent(d.MysAgent, override)
 	}
 
 	// Pre-compute the "detected" classification from env/chain/tty.

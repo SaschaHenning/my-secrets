@@ -89,8 +89,11 @@ Ein Wrapper auf dem Host setzt `MYS_AGENT=qwen`, wenn er `mys` für einen lokale
 Qwen-Agenten aufruft. Das ergibt `ai`/`qwen` und schlägt Env-Flags, Parent-Kette,
 TTY und `--requester`. Ein leerer oder unbekannter Wert wird `mys-agent-unknown`
 und immer verweigert: ein falsch konfigurierter Wrapper soll scheitern, nicht als
-`script` mit `**` durchrutschen. `qwen` fällt nie auf `actors.ai` zurück. Die
-eigentliche Grenze bleibt die Sandbox um den Agenten (`docs/SECURITY.md`).
+`script` mit `**` durchrutschen. `qwen` fällt nie auf `actors.ai` zurück. Solange `MYS_AGENT` gesetzt ist,
+laufen nur `get` und `ls`, weil mehrere andere Befehle die Policy gar nicht
+fragen (`key backup` exportiert den privaten GPG-Schlüssel). Ein unbekannter
+Wert landet nie im Audit, nur seine Länge. Die eigentliche Grenze bleibt die
+Sandbox um den Agenten (`docs/SECURITY.md`).
 
 Verworfen: (a) leerer Wert = nicht gesetzt — ließe den häufigsten Wrapper-Fehler
 (`MYS_AGENT="$X"` mit leerem `$X`) zu `script` werden; (b) Rückfall von `qwen`

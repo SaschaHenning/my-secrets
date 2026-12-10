@@ -164,10 +164,12 @@ func writeDoctorAudit(ctx context.Context, requester string, r doctor.Report) {
 	}
 	defer a.Close(ctx)
 	d := caller.Identify(requester)
+	// Embedded so kind/agent_label sit at the top of actor_detail like in
+	// every other audit row.
 	detail, _ := json.Marshal(struct {
-		Caller caller.Detail `json:"caller"`
-		IDs    []string      `json:"check_ids"`
-	}{Caller: d, IDs: checkIDs(r)})
+		caller.Detail
+		IDs []string `json:"check_ids"`
+	}{Detail: d, IDs: checkIDs(r)})
 	reason := fmt.Sprintf("pass=%d warn=%d fail=%d skip=%d",
 		r.Summary.Pass, r.Summary.Warn, r.Summary.Fail, r.Summary.Skip)
 	result := audit.ResultOK

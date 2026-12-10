@@ -330,7 +330,8 @@ tampering via the `db` handle.
 First-match order:
 
 0. `MYS_AGENT` set by a local-agent wrapper → `ai`/`qwen`, any other value
-   → `ai`/`mys-agent-unknown`; ignores the override
+   → `ai`/`mys-agent-unknown`; ignores the override. While it is set, the
+   root command refuses everything except `mys get` and `mys ls`
 1. Explicit override via `--requester <label>` or MCP internal override
 2. AI env flag (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CURSOR`, …)
 3. Parent-process chain contains a known agent binary

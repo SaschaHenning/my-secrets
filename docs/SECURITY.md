@@ -307,12 +307,19 @@ All rules fail closed:
   `mys-agent-unknown`, which is always denied, even if a policy names it.
 - Label `qwen` uses only `actors.qwen`. Without that key every request is
   denied; it never falls back to `actors.ai`.
-- Kind `ai` keeps every AI-only refusal (Bitwarden export, recipient and
-  shared-mount changes) in force.
+- **Command allowlist:** while `MYS_AGENT` is present (any value, empty
+  included), only `mys get` and `mys ls` run; both check every path
+  against the policy. Every other command (`key backup`, `bw-*`,
+  `recipient`, `sync`, `init`, `doctor`, `mcp`, `web`, `add`, `rotate`,
+  `rm`, `search`, `totp`, `audit`, `install-skill`, …) is refused before it
+  does anything and leaves an `agent_refused` audit row. Several of them
+  never consult the policy, `key backup` exports the private GPG key.
 - A shared team mount also evaluates its shared policy, which needs its
   own `qwen` actor, or the read is denied.
-- Audit rows carry `actor_kind=ai`, `actor_detail.agent_label=qwen` and
-  the raw variable (first 64 bytes) in `actor_detail.mys_agent`.
+- Audit rows carry `actor_kind=ai` and `actor_detail.agent_label=qwen`.
+  `actor_detail.mys_agent` holds `qwen` or `mys-agent-unknown`; an unknown
+  value is never stored (a misconfigured wrapper may pass a token), only
+  its length in `actor_detail.mys_agent_len`.
 
 Sample `scope-policy.yaml` entry (added next to the existing actors) that
 allows exactly one secret:

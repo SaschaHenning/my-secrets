@@ -58,6 +58,9 @@ const (
 	// applied/skipped/failed outcome on --apply), on top of the
 	// per-secret get/add rows the app layer writes anyway.
 	ActionBWImport = "bw_import"
+	// ActionAgentRefused is written when an MYS_AGENT caller runs a
+	// command outside the get/ls allowlist, before the command does anything.
+	ActionAgentRefused = "agent_refused"
 )
 
 // Results recorded against each action.

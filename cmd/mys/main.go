@@ -78,11 +78,15 @@ func rootCmd() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       Version,
-		PersistentPreRun: func(cmd *cobra.Command, args []string) {
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			if err := refuseDeclaredAgent(cmd, requester); err != nil {
+				return err
+			}
 			// Mirror the flag into the app package so that App.AutoSync
 			// can observe it without having to thread a parameter
 			// through every call site.
 			app.NoSyncFlag = noSync
+			return nil
 		},
 	}
 	root.PersistentFlags().StringVar(&requester, "requester", "",

@@ -62,24 +62,23 @@ func TestClassifyParentChain(t *testing.T) {
 }
 
 func TestClassifyMysAgent(t *testing.T) {
-	str := func(s string) *string { return &s }
 	cases := []struct {
 		name     string
 		detail   Detail
 		override string
 		label    string
 	}{
-		{"qwen on a TTY", Detail{MysAgent: str("qwen"), TTY: true}, "", LabelQwen},
-		{"qwen without TTY", Detail{MysAgent: str("qwen")}, "", LabelQwen},
-		{"qwen ignores requester human", Detail{MysAgent: str("qwen"), TTY: true}, "human", LabelQwen},
-		{"qwen ignores requester script", Detail{MysAgent: str("qwen")}, "script", LabelQwen},
-		{"qwen ignores requester claude-code", Detail{MysAgent: str("qwen")}, "claude-code", LabelQwen},
-		{"qwen ignores requester ai", Detail{MysAgent: str("qwen")}, "ai", LabelQwen},
-		{"qwen beats CLAUDECODE", Detail{MysAgent: str("qwen"), EnvFlags: []string{"CLAUDECODE"}}, "", LabelQwen},
-		{"qwen beats claude parent", Detail{MysAgent: str("qwen"), PPIDChain: []string{"claude"}}, "", LabelQwen},
-		{"empty value", Detail{MysAgent: str(""), TTY: true}, "", LabelUnknownAgent},
-		{"case differs", Detail{MysAgent: str("Qwen")}, "", LabelUnknownAgent},
-		{"unknown agent with requester human", Detail{MysAgent: str("gpt"), TTY: true}, "human", LabelUnknownAgent},
+		{"qwen on a TTY", Detail{MysAgent: "qwen", TTY: true}, "", LabelQwen},
+		{"qwen without TTY", Detail{MysAgent: "qwen"}, "", LabelQwen},
+		{"qwen ignores requester human", Detail{MysAgent: "qwen", TTY: true}, "human", LabelQwen},
+		{"qwen ignores requester script", Detail{MysAgent: "qwen"}, "script", LabelQwen},
+		{"qwen ignores requester claude-code", Detail{MysAgent: "qwen"}, "claude-code", LabelQwen},
+		{"qwen ignores requester ai", Detail{MysAgent: "qwen"}, "ai", LabelQwen},
+		{"qwen beats CLAUDECODE", Detail{MysAgent: "qwen", EnvFlags: []string{"CLAUDECODE"}}, "", LabelQwen},
+		{"qwen beats claude parent", Detail{MysAgent: "qwen", PPIDChain: []string{"claude"}}, "", LabelQwen},
+		{"unknown agent", Detail{MysAgent: LabelUnknownAgent, TTY: true}, "", LabelUnknownAgent},
+		{"case differs", Detail{MysAgent: "Qwen"}, "", LabelUnknownAgent},
+		{"unknown agent with requester human", Detail{MysAgent: LabelUnknownAgent, TTY: true}, "human", LabelUnknownAgent},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -95,24 +94,34 @@ func TestClassifyMysAgent(t *testing.T) {
 }
 
 func TestIdentifyMysAgent(t *testing.T) {
-	t.Setenv(EnvAgent, "qwen")
-	d := Identify("human")
-	if d.Kind != KindAI || d.AgentLabel != LabelQwen {
-		t.Fatalf("got kind=%s label=%s, want ai/qwen", d.Kind, d.AgentLabel)
+	const token = "ghp_notARealTokenButShapedLikeOne1234"
+	cases := []struct {
+		value, label string
+		length       int
+	}{
+		{"qwen", LabelQwen, 0},
+		{"", LabelUnknownAgent, 0},
+		{"Qwen", LabelUnknownAgent, 4},
+		{token, LabelUnknownAgent, len(token)},
 	}
-	raw, err := json.Marshal(d)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(raw), `"agent_label":"qwen"`) ||
-		!strings.Contains(string(raw), `"mys_agent":"qwen"`) {
-		t.Errorf("audit detail lacks qwen label: %s", raw)
-	}
-
-	t.Setenv(EnvAgent, "qwen"+strings.Repeat("x", 200))
-	d = Identify("")
-	if d.AgentLabel != LabelUnknownAgent || len(*d.MysAgent) != maxAgentValueBytes {
-		t.Errorf("long value: label=%s len=%d", d.AgentLabel, len(*d.MysAgent))
+	for _, tc := range cases {
+		t.Setenv(EnvAgent, tc.value)
+		d := Identify("human")
+		if d.Kind != KindAI || d.AgentLabel != tc.label || d.MysAgentLen != tc.length {
+			t.Errorf("%q: got %s/%s len=%d, want ai/%s len=%d",
+				tc.value, d.Kind, d.AgentLabel, d.MysAgentLen, tc.label, tc.length)
+		}
+		raw, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), `"agent_label":"`+tc.label+`"`) ||
+			!strings.Contains(string(raw), `"mys_agent":"`+tc.label+`"`) {
+			t.Errorf("%q: audit detail lacks label: %s", tc.value, raw)
+		}
+		if tc.length > 0 && strings.Contains(string(raw), tc.value) {
+			t.Errorf("%q: raw MYS_AGENT value leaked into audit detail: %s", tc.value, raw)
+		}
 	}
 }
 
