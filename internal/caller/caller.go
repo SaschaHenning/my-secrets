@@ -20,6 +20,21 @@ const (
 	KindScript Kind = "script"
 )
 
+// EnvAgent is set by a host-side wrapper that runs mys on behalf of a local
+// agent (e.g. Qwen) which leaves no env or parent-chain signal of its own.
+const EnvAgent = "MYS_AGENT"
+
+// Labels assigned from MYS_AGENT. The policy package never widens them to
+// the generic `ai` rules (see IsDeclaredAgent).
+const (
+	LabelQwen         = "qwen"
+	LabelUnknownAgent = "mys-agent-unknown"
+)
+
+// maxAgentValueBytes bounds the raw MYS_AGENT value copied into every
+// audit row.
+const maxAgentValueBytes = 64
+
 // Detail is serialised into the audit log's actor_detail column.
 type Detail struct {
 	Kind       Kind     `json:"kind"`
@@ -30,8 +45,9 @@ type Detail struct {
 	TTY        bool     `json:"tty"`
 	EnvFlags   []string `json:"env_flags,omitempty"`
 	Executable string   `json:"executable,omitempty"`
-	Override   string   `json:"override,omitempty"` // --requester value if any
-	Reason     string   `json:"reason,omitempty"`   // human-readable classification reason
+	Override   string   `json:"override,omitempty"`  // --requester value if any
+	MysAgent   *string  `json:"mys_agent,omitempty"` // raw MYS_AGENT; nil = unset
+	Reason     string   `json:"reason,omitempty"`    // human-readable classification reason
 }
 
 // Identify classifies the current caller.
@@ -47,6 +63,12 @@ func Identify(override string) Detail {
 	}
 	d.PPIDChain = parentChain(d.PPID)
 	d.EnvFlags = detectEnvFlags()
+	if v, ok := os.LookupEnv(EnvAgent); ok {
+		if len(v) > maxAgentValueBytes {
+			v = v[:maxAgentValueBytes]
+		}
+		d.MysAgent = &v
+	}
 
 	d.Kind, d.AgentLabel, d.Reason = classify(d, override)
 	return d
@@ -58,6 +80,10 @@ func Identify(override string) Detail {
 // It can only *escalate* to AI or stay at AI — this prevents a compromised
 // agent from setting `--requester human` to bypass policy.
 func classify(d Detail, override string) (Kind, string, string) {
+	if d.MysAgent != nil {
+		return classifyMysAgent(*d.MysAgent, override)
+	}
+
 	// Pre-compute the "detected" classification from env/chain/tty.
 	detectedKind, detectedLabel, detectedReason := classifyDetected(d)
 
@@ -78,6 +104,27 @@ func classify(d Detail, override string) (Kind, string, string) {
 		return KindScript, "", "explicit --requester override"
 	}
 	return detectedKind, detectedLabel, detectedReason
+}
+
+// classifyMysAgent beats every other signal and --requester: TTY/script
+// detection or an override would hand the wrapped agent the far broader
+// `human`, `script` or `ai` rules. A present but empty or unknown value is
+// treated as a misconfigured wrapper and denied, never dropped.
+func classifyMysAgent(value, override string) (Kind, string, string) {
+	label, reason := LabelUnknownAgent, "unrecognised MYS_AGENT value, denied"
+	if value == LabelQwen {
+		label, reason = LabelQwen, "MYS_AGENT env"
+	}
+	if override != "" {
+		reason += "; --requester ignored"
+	}
+	return KindAI, label, reason
+}
+
+// IsDeclaredAgent reports whether label is one only MYS_AGENT produces.
+// Policy gives such a label its own actor entry or nothing.
+func IsDeclaredAgent(label string) bool {
+	return label == LabelQwen || label == LabelUnknownAgent
 }
 
 // classifyDetected returns the kind/label derived purely from environmental

@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/SaschaHenning/my-secrets/internal/caller"
 )
 
 const (
@@ -151,7 +153,9 @@ func WriteDefault() (string, error) {
 //
 // If no rules exist for either the specific label or the generic kind,
 // the decision is DENY. Fail-closed — a missing or misspelled actor
-// entry must never silently open the store.
+// entry must never silently open the store. A label set from MYS_AGENT
+// (caller.IsDeclaredAgent) never falls back to its kind, and the unknown
+// MYS_AGENT label is always denied.
 func (pol *Policy) Evaluate(actorKind, agentLabel, secretPath string) Decision {
 	rules, label := pol.rulesFor(actorKind, agentLabel)
 	if rules == nil {
@@ -182,10 +186,17 @@ func (pol *Policy) rulesFor(kind, agentLabel string) (*Rules, string) {
 	if pol == nil || pol.Actors == nil {
 		return nil, kind
 	}
+	if agentLabel == caller.LabelUnknownAgent {
+		return nil, agentLabel
+	}
 	if agentLabel != "" {
 		if r, ok := pol.Actors[agentLabel]; ok {
 			return &r, agentLabel
 		}
+	}
+	// The generic `ai` entry is far broader than a wrapper's scope.
+	if caller.IsDeclaredAgent(agentLabel) {
+		return nil, agentLabel
 	}
 	if r, ok := pol.Actors[kind]; ok {
 		return &r, kind

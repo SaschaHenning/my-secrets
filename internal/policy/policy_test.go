@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/SaschaHenning/my-secrets/internal/caller"
 )
 
 func TestDefaultEvaluate(t *testing.T) {
@@ -323,6 +325,40 @@ func TestEvaluateAgentLabelWins(t *testing.T) {
 	// ai fallback.
 	if d := pol.Evaluate("ai", "claude-code", "other/path"); d.Allowed {
 		t.Errorf("agent-label should override, got %v", d)
+	}
+}
+
+func TestEvaluateDeclaredAgent(t *testing.T) {
+	const token = "congplan/github/packages-read-token"
+	scoped := &Policy{Actors: map[string]Rules{
+		"ai":   {Allow: []string{"**"}},
+		"qwen": {Allow: []string{token}},
+		// An operator mistake must not open the unknown-agent label.
+		caller.LabelUnknownAgent: {Allow: []string{"**"}},
+	}}
+	cases := []struct {
+		name  string
+		pol   *Policy
+		label string
+		path  string
+		allow bool
+		rule  string
+	}{
+		{"qwen reads its one path", scoped, caller.LabelQwen, token, true, "allow:" + token},
+		{"qwen denied elsewhere", scoped, caller.LabelQwen, "zuhause/x", false, "no-match"},
+		{"qwen denied sibling path", scoped, caller.LabelQwen, "congplan/github/admin-token", false, "no-match"},
+		{"qwen without actor key does not inherit ai", Default(), caller.LabelQwen, "jasp/github", false, "no-rules"},
+		{"unknown agent denied despite key", scoped, caller.LabelUnknownAgent, token, false, "no-rules"},
+		{"unknown agent denied on default", Default(), caller.LabelUnknownAgent, "jasp/github", false, "no-rules"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			d := tc.pol.Evaluate(string(caller.KindAI), tc.label, tc.path)
+			if d.Allowed != tc.allow || d.MatchedRule != tc.rule {
+				t.Errorf("got allowed=%v rule=%q, want %v %q (reason: %s)",
+					d.Allowed, d.MatchedRule, tc.allow, tc.rule, d.Reason)
+			}
+		})
 	}
 }
 

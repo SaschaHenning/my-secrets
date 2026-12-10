@@ -287,6 +287,43 @@ can obviously set it to whatever it wants — the flag is **not** a
 security boundary. The security boundary for AI callers is the MCP
 server itself, which ignores the flag and enforces `actor_kind=ai`.
 
+## Local agents via `MYS_AGENT`
+
+A local model such as Qwen leaves no env flag or parent process name that
+mys recognises. A host-side wrapper that runs `mys` for such an agent sets
+`MYS_AGENT=qwen`. This is **labelling for the audit log plus narrowing of
+the policy, not a security boundary**: any process that can drop or change
+the variable leaves the narrow scope. The boundary is the sandbox around
+the agent: no direct `mys`, `gopass` or `~/.password-store` access, the
+wrapper is its only route to secrets.
+
+All rules fail closed:
+
+- `MYS_AGENT=qwen` classifies the caller as kind `ai`, label `qwen`. It
+  beats env flags, the parent chain, TTY/script detection and
+  `--requester` (the MCP server's own `claude-code` included), so a wrapped
+  call never falls through to `human`/`script` (`**`) or `claude-code`.
+- Any other value (empty, `Qwen`, an unknown agent) becomes label
+  `mys-agent-unknown`, which is always denied, even if a policy names it.
+- Label `qwen` uses only `actors.qwen`. Without that key every request is
+  denied; it never falls back to `actors.ai`.
+- Kind `ai` keeps every AI-only refusal (Bitwarden export, recipient and
+  shared-mount changes) in force.
+- A shared team mount also evaluates its shared policy, which needs its
+  own `qwen` actor, or the read is denied.
+- Audit rows carry `actor_kind=ai`, `actor_detail.agent_label=qwen` and
+  the raw variable (first 64 bytes) in `actor_detail.mys_agent`.
+
+Sample `scope-policy.yaml` entry (added next to the existing actors) that
+allows exactly one secret:
+
+```yaml
+actors:
+  qwen:
+    allow:
+      - congplan/github/packages-read-token
+```
+
 ## Git-based sync
 
 `mys sync setup` optionally turns the local gopass store into a

@@ -1,6 +1,7 @@
 package caller
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"strconv"
@@ -57,6 +58,61 @@ func TestClassifyParentChain(t *testing.T) {
 	k, label, _ := classify(Detail{PPIDChain: []string{"node", "claude", "zsh"}}, "")
 	if k != KindAI || label != "claude-code" {
 		t.Errorf("parent chain claude: got kind=%s label=%s", k, label)
+	}
+}
+
+func TestClassifyMysAgent(t *testing.T) {
+	str := func(s string) *string { return &s }
+	cases := []struct {
+		name     string
+		detail   Detail
+		override string
+		label    string
+	}{
+		{"qwen on a TTY", Detail{MysAgent: str("qwen"), TTY: true}, "", LabelQwen},
+		{"qwen without TTY", Detail{MysAgent: str("qwen")}, "", LabelQwen},
+		{"qwen ignores requester human", Detail{MysAgent: str("qwen"), TTY: true}, "human", LabelQwen},
+		{"qwen ignores requester script", Detail{MysAgent: str("qwen")}, "script", LabelQwen},
+		{"qwen ignores requester claude-code", Detail{MysAgent: str("qwen")}, "claude-code", LabelQwen},
+		{"qwen ignores requester ai", Detail{MysAgent: str("qwen")}, "ai", LabelQwen},
+		{"qwen beats CLAUDECODE", Detail{MysAgent: str("qwen"), EnvFlags: []string{"CLAUDECODE"}}, "", LabelQwen},
+		{"qwen beats claude parent", Detail{MysAgent: str("qwen"), PPIDChain: []string{"claude"}}, "", LabelQwen},
+		{"empty value", Detail{MysAgent: str(""), TTY: true}, "", LabelUnknownAgent},
+		{"case differs", Detail{MysAgent: str("Qwen")}, "", LabelUnknownAgent},
+		{"unknown agent with requester human", Detail{MysAgent: str("gpt"), TTY: true}, "human", LabelUnknownAgent},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			k, label, _ := classify(tc.detail, tc.override)
+			if k != KindAI || label != tc.label {
+				t.Errorf("got kind=%s label=%s, want ai/%s", k, label, tc.label)
+			}
+		})
+	}
+	if k, _, _ := classify(Detail{TTY: true}, ""); k != KindHuman {
+		t.Errorf("unset MYS_AGENT on a TTY: want human, got %s", k)
+	}
+}
+
+func TestIdentifyMysAgent(t *testing.T) {
+	t.Setenv(EnvAgent, "qwen")
+	d := Identify("human")
+	if d.Kind != KindAI || d.AgentLabel != LabelQwen {
+		t.Fatalf("got kind=%s label=%s, want ai/qwen", d.Kind, d.AgentLabel)
+	}
+	raw, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"agent_label":"qwen"`) ||
+		!strings.Contains(string(raw), `"mys_agent":"qwen"`) {
+		t.Errorf("audit detail lacks qwen label: %s", raw)
+	}
+
+	t.Setenv(EnvAgent, "qwen"+strings.Repeat("x", 200))
+	d = Identify("")
+	if d.AgentLabel != LabelUnknownAgent || len(*d.MysAgent) != maxAgentValueBytes {
+		t.Errorf("long value: label=%s len=%d", d.AgentLabel, len(*d.MysAgent))
 	}
 }
 
