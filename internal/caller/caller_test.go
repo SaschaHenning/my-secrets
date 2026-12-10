@@ -125,6 +125,21 @@ func TestIdentifyMysAgent(t *testing.T) {
 	}
 }
 
+func TestIdentifyMysAgentHidesUnknownRequester(t *testing.T) {
+	const token = "ghp_notARealTokenButShapedLikeOne1234"
+	for _, agent := range []string{"qwen", ""} {
+		t.Setenv(EnvAgent, agent)
+		d := Identify(token)
+		raw, _ := json.Marshal(d)
+		if strings.Contains(string(raw), token) || d.OverrideLen != len(token) {
+			t.Errorf("MYS_AGENT=%q: requester leaked or length missing: %s", agent, raw)
+		}
+		if d = Identify("claude-code"); d.Override != "claude-code" || d.OverrideLen != 0 {
+			t.Errorf("MYS_AGENT=%q: known requester dropped: %+v", agent, d)
+		}
+	}
+}
+
 func TestIdentifyRuns(t *testing.T) {
 	// Smoke test: Identify() should not panic on a normal test process.
 	d := Identify("")

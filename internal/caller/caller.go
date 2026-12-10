@@ -48,6 +48,9 @@ type Detail struct {
 	// pass a token, which must never reach the audit log. Empty = unset.
 	MysAgent    string `json:"mys_agent,omitempty"`
 	MysAgentLen int    `json:"mys_agent_len,omitempty"`
+	// OverrideLen replaces an unknown --requester value under MYS_AGENT,
+	// for the same reason.
+	OverrideLen int `json:"override_len,omitempty"`
 }
 
 // Identify classifies the current caller.
@@ -67,6 +70,9 @@ func Identify(override string) Detail {
 		d.MysAgent = LabelQwen
 		if v != LabelQwen {
 			d.MysAgent, d.MysAgentLen = LabelUnknownAgent, len(v)
+		}
+		if !knownRequester(override) {
+			d.Override, d.OverrideLen = "", len(override)
 		}
 	}
 
@@ -119,6 +125,14 @@ func classifyMysAgent(value, override string) (Kind, string, string) {
 		reason += "; --requester ignored"
 	}
 	return KindAI, label, reason
+}
+
+func knownRequester(v string) bool {
+	switch strings.ToLower(v) {
+	case "", "human", "script", "ai", "claude", "claude-code":
+		return true
+	}
+	return false
 }
 
 // IsDeclaredAgent reports whether label is one only MYS_AGENT produces.

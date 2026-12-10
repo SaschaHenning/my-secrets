@@ -319,7 +319,11 @@ All rules fail closed:
 - Audit rows carry `actor_kind=ai` and `actor_detail.agent_label=qwen`.
   `actor_detail.mys_agent` holds `qwen` or `mys-agent-unknown`; an unknown
   value is never stored (a misconfigured wrapper may pass a token), only
-  its length in `actor_detail.mys_agent_len`.
+  its length in `actor_detail.mys_agent_len`. The same holds for a
+  `--requester` value outside `human|script|ai|claude|claude-code`: only
+  `actor_detail.override_len` is kept.
+- `--help` and `--version` still print under `MYS_AGENT`: cobra handles
+  them before the gate, and they touch neither store nor keys.
 
 Sample `scope-policy.yaml` entry (added next to the existing actors) that
 allows exactly one secret:

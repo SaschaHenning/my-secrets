@@ -109,6 +109,26 @@ func TestDeclaredAgentRefusesSensitiveCommands(t *testing.T) {
 	}
 }
 
+func TestDeclaredAgentRefusalHidesUnknownRequester(t *testing.T) {
+	home := isolateAgentTest(t)
+	const token = "ghp_notARealTokenButShapedLikeOne1234"
+	t.Setenv(caller.EnvAgent, "")
+	root := rootCmd()
+	root.SetArgs([]string{"--requester", token, "doctor"})
+	root.SetOut(io.Discard)
+	root.SetErr(io.Discard)
+	if err := root.Execute(); !errors.Is(err, errDeclaredAgentCommand) {
+		t.Fatalf("want errDeclaredAgentCommand, got %v", err)
+	}
+	rows := auditRows(t, home, audit.ActionAgentRefused)
+	if len(rows) != 1 {
+		t.Fatalf("want 1 agent_refused row, got %d", len(rows))
+	}
+	if strings.Contains(string(rows[0].ActorDetail), token) {
+		t.Errorf("requester value leaked into actor_detail: %s", rows[0].ActorDetail)
+	}
+}
+
 func TestAuditDetailCarriesAgentLabelAtTop(t *testing.T) {
 	home := isolateAgentTest(t)
 	t.Setenv(caller.EnvAgent, caller.LabelQwen)
