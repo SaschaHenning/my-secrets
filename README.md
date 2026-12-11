@@ -440,18 +440,26 @@ actors:
   claude-code:
     allow: ["work/**", "home/**"]
     deny:  ["private/**"]
+  qwen:
+    allow: ["zuhause/qwen/**"]
+    deny:  ["private/**"]
 ```
 
 `deny` schlägt `allow`. Fehlt ein Actor aus der Datei, gilt die Default-Policy
 (siehe `internal/policy/policy.go`).
 
+`qwen` ist das lokale Qwen-Modell in OpenCode (`opencode` in der
+Parent-Kette oder `--requester qwen`). Ohne eigenen `qwen:`-Block gelten
+die `ai`-Regeln.
+
 ## Caller-Erkennung
 
 `mys` klassifiziert den Aufrufer als `human`, `ai` oder `script` anhand von:
 
-1. Explizitem Flag `--requester {claude-code|human|ai|script}` (Top-Priorität)
+1. Explizitem Flag `--requester {claude-code|qwen|human|ai|script}` (Top-Priorität)
 2. Env-Variablen: `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CURSOR`, …
-3. Parent-Process-Kette (`ps`-Walk bis PID 1)
+3. Parent-Process-Kette (`ps`-Walk bis PID 1); `opencode` ergibt `qwen` und
+   schlägt die Env-Variablen, auch `mys mcp` unter OpenCode bleibt `qwen`
 4. TTY-Präsenz (interaktiv = human)
 
 Die gesamte Detail-Struktur (PID-Chain, Env-Flags, TTY-Status) landet als

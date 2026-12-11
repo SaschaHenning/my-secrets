@@ -326,6 +326,34 @@ func TestEvaluateAgentLabelWins(t *testing.T) {
 	}
 }
 
+func TestEvaluateQwenActor(t *testing.T) {
+	withQwen := &Policy{Actors: map[string]Rules{
+		"ai":   {Allow: []string{"jasp/**", "zuhause/**"}, Deny: []string{"private/**"}},
+		"qwen": {Allow: []string{"zuhause/qwen/**"}, Deny: []string{"private/**"}},
+	}}
+	cases := []struct {
+		name  string
+		pol   *Policy
+		path  string
+		allow bool
+		rule  string
+	}{
+		{"qwen block allows its folder", withQwen, "zuhause/qwen/token", true, "allow:zuhause/qwen/**"},
+		{"qwen block narrows zuhause", withQwen, "zuhause/ha/token", false, "no-match"},
+		{"qwen block ignores ai allow", withQwen, "jasp/github", false, "no-match"},
+		{"qwen block denies private", withQwen, "private/bank", false, "deny:private/**"},
+		{"no qwen block falls back to ai", Default(), "jasp/github", true, "allow:jasp/**"},
+		{"ai fallback still denies private", Default(), "private/bank", false, "deny:private/**"},
+	}
+	for _, tc := range cases {
+		d := tc.pol.Evaluate("ai", "qwen", tc.path)
+		if d.Allowed != tc.allow || d.MatchedRule != tc.rule {
+			t.Errorf("%s: got allowed=%v rule=%q, want allowed=%v rule=%q",
+				tc.name, d.Allowed, d.MatchedRule, tc.allow, tc.rule)
+		}
+	}
+}
+
 func TestEvaluateNilPolicy(t *testing.T) {
 	var pol *Policy
 	if d := pol.Evaluate("ai", "", "x"); d.Allowed {

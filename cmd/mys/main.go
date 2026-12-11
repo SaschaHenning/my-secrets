@@ -86,7 +86,7 @@ func rootCmd() *cobra.Command {
 		},
 	}
 	root.PersistentFlags().StringVar(&requester, "requester", "",
-		"explicit caller label (claude-code | human | script | ai). Cannot downgrade detected AI signals.")
+		"explicit caller label (claude-code | qwen | human | script | ai). Cannot downgrade detected AI signals.")
 	root.PersistentFlags().BoolVar(&noSync, "no-sync", false,
 		"skip auto-sync after add/rotate/rm (equivalent to MYS_AUTO_SYNC=0 for this invocation)")
 

@@ -20,10 +20,13 @@ const (
 	KindScript Kind = "script"
 )
 
+// labelQwen marks the local Qwen model, which runs inside OpenCode.
+const labelQwen = "qwen"
+
 // Detail is serialised into the audit log's actor_detail column.
 type Detail struct {
 	Kind       Kind     `json:"kind"`
-	AgentLabel string   `json:"agent_label,omitempty"` // e.g. claude-code, cursor
+	AgentLabel string   `json:"agent_label,omitempty"` // e.g. claude-code, cursor, qwen
 	PID        int      `json:"pid"`
 	PPID       int      `json:"ppid"`
 	PPIDChain  []string `json:"ppid_chain"` // executable names, child-to-parent
@@ -63,7 +66,15 @@ func classify(d Detail, override string) (Kind, string, string) {
 
 	switch strings.ToLower(override) {
 	case "claude-code", "claude", "ai":
+		// `mys mcp` always passes claude-code; a detected qwen must keep its
+		// narrower actor key instead of borrowing Claude's.
+		if detectedLabel == labelQwen {
+			return detectedKind, detectedLabel,
+				"override=" + override + " kept qwen (" + detectedReason + ")"
+		}
 		return KindAI, "claude-code", "explicit --requester override"
+	case labelQwen:
+		return KindAI, labelQwen, "explicit --requester override"
 	case "human":
 		if detectedKind == KindAI {
 			return detectedKind, detectedLabel,
@@ -83,6 +94,13 @@ func classify(d Detail, override string) (Kind, string, string) {
 // classifyDetected returns the kind/label derived purely from environmental
 // signals, without consulting the override.
 func classifyDetected(d Detail) (Kind, string, string) {
+	// Checked before env flags: OpenCode started from a Claude session
+	// inherits CLAUDECODE, and the local model must not get Claude's scope.
+	for _, exe := range d.PPIDChain {
+		if strings.Contains(strings.ToLower(exe), "opencode") {
+			return KindAI, labelQwen, "opencode in parent chain"
+		}
+	}
 
 	// Env-flag heuristics
 	for _, f := range d.EnvFlags {
