@@ -17,6 +17,8 @@ func TestClassifyOverride(t *testing.T) {
 		{"claude-code", KindAI, "claude-code"},
 		{"claude", KindAI, "claude-code"},
 		{"ai", KindAI, "claude-code"},
+		{"qwen", KindAI, "qwen"},
+		{"QWEN", KindAI, "qwen"},
 		{"human", KindHuman, ""},
 		{"script", KindScript, ""},
 	}
@@ -57,6 +59,36 @@ func TestClassifyParentChain(t *testing.T) {
 	k, label, _ := classify(Detail{PPIDChain: []string{"node", "claude", "zsh"}}, "")
 	if k != KindAI || label != "claude-code" {
 		t.Errorf("parent chain claude: got kind=%s label=%s", k, label)
+	}
+}
+
+func TestClassifyQwen(t *testing.T) {
+	opencode := []string{"node", "opencode", "zsh"}
+	cases := []struct {
+		name     string
+		d        Detail
+		override string
+		want     Kind
+		label    string
+	}{
+		{"opencode chain", Detail{PPIDChain: opencode}, "", KindAI, "qwen"},
+		{"opencode chain with tty", Detail{PPIDChain: opencode, TTY: true}, "", KindAI, "qwen"},
+		{"opencode beats CLAUDECODE env", Detail{PPIDChain: opencode, EnvFlags: []string{"CLAUDECODE"}}, "", KindAI, "qwen"},
+		{"opencode beats outer claude", Detail{PPIDChain: []string{"opencode", "claude"}}, "", KindAI, "qwen"},
+		{"override qwen on script", Detail{}, "qwen", KindAI, "qwen"},
+		{"override qwen on tty", Detail{TTY: true}, "qwen", KindAI, "qwen"},
+		{"override qwen on claude chain", Detail{PPIDChain: []string{"claude"}}, "qwen", KindAI, "qwen"},
+		{"human cannot downgrade qwen", Detail{PPIDChain: opencode}, "human", KindAI, "qwen"},
+		{"script cannot downgrade qwen", Detail{PPIDChain: opencode}, "script", KindAI, "qwen"},
+		{"claude-code keeps qwen", Detail{PPIDChain: opencode}, "claude-code", KindAI, "qwen"},
+		{"ai keeps qwen", Detail{PPIDChain: opencode}, "ai", KindAI, "qwen"},
+	}
+	for _, tc := range cases {
+		k, label, _ := classify(tc.d, tc.override)
+		if k != tc.want || label != tc.label {
+			t.Errorf("%s: got kind=%s label=%q, want kind=%s label=%q",
+				tc.name, k, label, tc.want, tc.label)
+		}
 	}
 }
 
