@@ -449,6 +449,10 @@ actors:
 
 `mys` klassifiziert den Aufrufer als `human`, `ai` oder `script` anhand von:
 
+0. `MYS_AGENT=qwen` von einem Wrapper für lokale Agenten: immer `ai`/`qwen`,
+   schlägt alles darunter; jeder andere Wert wird verweigert. Solange
+   `MYS_AGENT` gesetzt ist, laufen nur `mys get` und `mys ls`
+   (siehe `docs/SECURITY.md`, „Local agents via `MYS_AGENT`")
 1. Explizitem Flag `--requester {claude-code|human|ai|script}` (Top-Priorität)
 2. Env-Variablen: `CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CURSOR`, …
 3. Parent-Process-Kette (`ps`-Walk bis PID 1)

@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/SaschaHenning/my-secrets/internal/audit"
+	"github.com/SaschaHenning/my-secrets/internal/caller"
 	"github.com/SaschaHenning/my-secrets/internal/policy"
 	"github.com/SaschaHenning/my-secrets/internal/store"
 	"github.com/SaschaHenning/my-secrets/internal/store/fake"
@@ -361,6 +363,42 @@ func TestGet_Denied(t *testing.T) {
 	}
 	if rows[0].Org != "private" {
 		t.Errorf("org = %q, want private", rows[0].Org)
+	}
+}
+
+func TestGet_MysAgentQwen(t *testing.T) {
+	t.Setenv(caller.EnvAgent, caller.LabelQwen)
+	const token = "congplan/github/packages-read-token"
+	entries := append(sampleEntries(), &store.Entry{Path: token, Password: "tok"})
+	// appWithFake also sets --requester claude-code, which must not win.
+	a, _ := appWithFake(t, "fullaccess", entries...)
+	ctx := context.Background()
+
+	var denied *ErrDenied
+	if _, err := a.Get(ctx, token); !errors.As(err, &denied) {
+		t.Fatalf("without a qwen actor: want ErrDenied, got %v", err)
+	}
+
+	a.Policy.Actors["qwen"] = policy.Rules{Allow: []string{token}}
+	if _, err := a.Get(ctx, token); err != nil {
+		t.Fatalf("allowed path: %v", err)
+	}
+	if _, err := a.Get(ctx, "zuhause/router"); !errors.As(err, &denied) {
+		t.Fatalf("zuhause/router: want ErrDenied, got %v", err)
+	}
+
+	rows, _ := a.Audit.Tail(ctx, audit.Filter{Action: audit.ActionGet, Limit: 10})
+	if len(rows) != 3 {
+		t.Fatalf("want 3 audit rows, got %d", len(rows))
+	}
+	for _, row := range rows {
+		var detail caller.Detail
+		if err := json.Unmarshal(row.ActorDetail, &detail); err != nil {
+			t.Fatal(err)
+		}
+		if row.ActorKind != "ai" || detail.AgentLabel != caller.LabelQwen {
+			t.Errorf("%s: actor %s/%s, want ai/qwen", row.SecretPath, row.ActorKind, detail.AgentLabel)
+		}
 	}
 }
 

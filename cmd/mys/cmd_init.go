@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -691,11 +692,13 @@ func writeSkillInstallAudit(ctx context.Context, requester, scope, dst string) {
 	}
 	defer a.Close(ctx)
 	d := caller.Identify(requester)
+	detail, _ := json.Marshal(d)
 	_, _ = a.Audit.Write(ctx, audit.Entry{
-		Action:    audit.ActionSkillInstall,
-		ActorKind: string(d.Kind),
-		Result:    audit.ResultOK,
-		Reason:    fmt.Sprintf("scope=%s path=%s", scope, dst),
+		Action:      audit.ActionSkillInstall,
+		ActorKind:   string(d.Kind),
+		ActorDetail: detail,
+		Result:      audit.ResultOK,
+		Reason:      fmt.Sprintf("scope=%s path=%s", scope, dst),
 	})
 }
 

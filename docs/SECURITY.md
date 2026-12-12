@@ -287,6 +287,54 @@ can obviously set it to whatever it wants — the flag is **not** a
 security boundary. The security boundary for AI callers is the MCP
 server itself, which ignores the flag and enforces `actor_kind=ai`.
 
+## Local agents via `MYS_AGENT`
+
+A local model such as Qwen leaves no env flag or parent process name that
+mys recognises. A host-side wrapper that runs `mys` for such an agent sets
+`MYS_AGENT=qwen`. This is **labelling for the audit log plus narrowing of
+the policy, not a security boundary**: any process that can drop or change
+the variable leaves the narrow scope. The boundary is the sandbox around
+the agent: no direct `mys`, `gopass` or `~/.password-store` access, the
+wrapper is its only route to secrets.
+
+All rules fail closed:
+
+- `MYS_AGENT=qwen` classifies the caller as kind `ai`, label `qwen`. It
+  beats env flags, the parent chain, TTY/script detection and
+  `--requester` (the MCP server's own `claude-code` included), so a wrapped
+  call never falls through to `human`/`script` (`**`) or `claude-code`.
+- Any other value (empty, `Qwen`, an unknown agent) becomes label
+  `mys-agent-unknown`, which is always denied, even if a policy names it.
+- Label `qwen` uses only `actors.qwen`. Without that key every request is
+  denied; it never falls back to `actors.ai`.
+- **Command allowlist:** while `MYS_AGENT` is present (any value, empty
+  included), only `mys get` and `mys ls` run; both check every path
+  against the policy. Every other command (`key backup`, `bw-*`,
+  `recipient`, `sync`, `init`, `doctor`, `mcp`, `web`, `add`, `rotate`,
+  `rm`, `search`, `totp`, `audit`, `install-skill`, …) is refused before it
+  does anything and leaves an `agent_refused` audit row. Several of them
+  never consult the policy, `key backup` exports the private GPG key.
+- A shared team mount also evaluates its shared policy, which needs its
+  own `qwen` actor, or the read is denied.
+- Audit rows carry `actor_kind=ai` and `actor_detail.agent_label=qwen`.
+  `actor_detail.mys_agent` holds `qwen` or `mys-agent-unknown`; an unknown
+  value is never stored (a misconfigured wrapper may pass a token), only
+  its length in `actor_detail.mys_agent_len`. The same holds for a
+  `--requester` value outside `human|script|ai|claude|claude-code`: only
+  `actor_detail.override_len` is kept.
+- `--help` and `--version` still print under `MYS_AGENT`: cobra handles
+  them before the gate, and they touch neither store nor keys.
+
+Sample `scope-policy.yaml` entry (added next to the existing actors) that
+allows exactly one secret:
+
+```yaml
+actors:
+  qwen:
+    allow:
+      - congplan/github/packages-read-token
+```
+
 ## Git-based sync
 
 `mys sync setup` optionally turns the local gopass store into a

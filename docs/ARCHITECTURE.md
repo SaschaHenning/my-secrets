@@ -329,6 +329,9 @@ tampering via the `db` handle.
 
 First-match order:
 
+0. `MYS_AGENT` set by a local-agent wrapper → `ai`/`qwen`, any other value
+   → `ai`/`mys-agent-unknown`; ignores the override. While it is set, the
+   root command refuses everything except `mys get` and `mys ls`
 1. Explicit override via `--requester <label>` or MCP internal override
 2. AI env flag (`CLAUDECODE`, `CLAUDE_CODE_ENTRYPOINT`, `CURSOR`, …)
 3. Parent-process chain contains a known agent binary
@@ -342,7 +345,8 @@ so you can retrospectively spot cases where heuristics conflict
 ## Policy evaluation
 
 1. Look up rules under `agentLabel` (e.g. `claude-code`); fall back to
-   `kind` (e.g. `ai`) if no specific rules.
+   `kind` (e.g. `ai`) if no specific rules. `MYS_AGENT` labels never fall
+   back: `qwen` needs its own entry, `mys-agent-unknown` is always denied.
 2. If any `deny` pattern matches → deny.
 3. If no `allow` pattern matches → deny.
 4. Otherwise → allow, record the matched pattern.

@@ -1,6 +1,7 @@
 package caller
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"strconv"
@@ -57,6 +58,85 @@ func TestClassifyParentChain(t *testing.T) {
 	k, label, _ := classify(Detail{PPIDChain: []string{"node", "claude", "zsh"}}, "")
 	if k != KindAI || label != "claude-code" {
 		t.Errorf("parent chain claude: got kind=%s label=%s", k, label)
+	}
+}
+
+func TestClassifyMysAgent(t *testing.T) {
+	cases := []struct {
+		name     string
+		detail   Detail
+		override string
+		label    string
+	}{
+		{"qwen on a TTY", Detail{MysAgent: "qwen", TTY: true}, "", LabelQwen},
+		{"qwen without TTY", Detail{MysAgent: "qwen"}, "", LabelQwen},
+		{"qwen ignores requester human", Detail{MysAgent: "qwen", TTY: true}, "human", LabelQwen},
+		{"qwen ignores requester script", Detail{MysAgent: "qwen"}, "script", LabelQwen},
+		{"qwen ignores requester claude-code", Detail{MysAgent: "qwen"}, "claude-code", LabelQwen},
+		{"qwen ignores requester ai", Detail{MysAgent: "qwen"}, "ai", LabelQwen},
+		{"qwen beats CLAUDECODE", Detail{MysAgent: "qwen", EnvFlags: []string{"CLAUDECODE"}}, "", LabelQwen},
+		{"qwen beats claude parent", Detail{MysAgent: "qwen", PPIDChain: []string{"claude"}}, "", LabelQwen},
+		{"unknown agent", Detail{MysAgent: LabelUnknownAgent, TTY: true}, "", LabelUnknownAgent},
+		{"case differs", Detail{MysAgent: "Qwen"}, "", LabelUnknownAgent},
+		{"unknown agent with requester human", Detail{MysAgent: LabelUnknownAgent, TTY: true}, "human", LabelUnknownAgent},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			k, label, _ := classify(tc.detail, tc.override)
+			if k != KindAI || label != tc.label {
+				t.Errorf("got kind=%s label=%s, want ai/%s", k, label, tc.label)
+			}
+		})
+	}
+	if k, _, _ := classify(Detail{TTY: true}, ""); k != KindHuman {
+		t.Errorf("unset MYS_AGENT on a TTY: want human, got %s", k)
+	}
+}
+
+func TestIdentifyMysAgent(t *testing.T) {
+	const token = "ghp_notARealTokenButShapedLikeOne1234"
+	cases := []struct {
+		value, label string
+		length       int
+	}{
+		{"qwen", LabelQwen, 0},
+		{"", LabelUnknownAgent, 0},
+		{"Qwen", LabelUnknownAgent, 4},
+		{token, LabelUnknownAgent, len(token)},
+	}
+	for _, tc := range cases {
+		t.Setenv(EnvAgent, tc.value)
+		d := Identify("human")
+		if d.Kind != KindAI || d.AgentLabel != tc.label || d.MysAgentLen != tc.length {
+			t.Errorf("%q: got %s/%s len=%d, want ai/%s len=%d",
+				tc.value, d.Kind, d.AgentLabel, d.MysAgentLen, tc.label, tc.length)
+		}
+		raw, err := json.Marshal(d)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(raw), `"agent_label":"`+tc.label+`"`) ||
+			!strings.Contains(string(raw), `"mys_agent":"`+tc.label+`"`) {
+			t.Errorf("%q: audit detail lacks label: %s", tc.value, raw)
+		}
+		if tc.length > 0 && strings.Contains(string(raw), tc.value) {
+			t.Errorf("%q: raw MYS_AGENT value leaked into audit detail: %s", tc.value, raw)
+		}
+	}
+}
+
+func TestIdentifyMysAgentHidesUnknownRequester(t *testing.T) {
+	const token = "ghp_notARealTokenButShapedLikeOne1234"
+	for _, agent := range []string{"qwen", ""} {
+		t.Setenv(EnvAgent, agent)
+		d := Identify(token)
+		raw, _ := json.Marshal(d)
+		if strings.Contains(string(raw), token) || d.OverrideLen != len(token) {
+			t.Errorf("MYS_AGENT=%q: requester leaked or length missing: %s", agent, raw)
+		}
+		if d = Identify("claude-code"); d.Override != "claude-code" || d.OverrideLen != 0 {
+			t.Errorf("MYS_AGENT=%q: known requester dropped: %+v", agent, d)
+		}
 	}
 }
 
