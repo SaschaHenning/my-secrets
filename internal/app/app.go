@@ -404,7 +404,9 @@ func (a *App) Get(
 		a.writeAudit(ctx, audit.ActionGet, path, d, audit.ResultError, err.Error())
 		return nil, err
 	}
-	a.writeAudit(ctx, audit.ActionGet, path, d, audit.ResultOK, decision.MatchedRule)
+	if err := a.auditRead(ctx, audit.ActionGet, path, d, decision.MatchedRule); err != nil {
+		return nil, err
+	}
 	return e, nil
 }
 
@@ -510,7 +512,9 @@ func (a *App) GenerateTOTPDetails(
 		a.writeAudit(ctx, audit.ActionTOTPGenerate, path, d, audit.ResultError, err.Error())
 		return TOTPDetails{}, err
 	}
-	a.writeAudit(ctx, audit.ActionTOTPGenerate, path, d, audit.ResultOK, reason)
+	if err := a.auditRead(ctx, audit.ActionTOTPGenerate, path, d, reason); err != nil {
+		return TOTPDetails{}, err
+	}
 	return TOTPDetails{
 		Code:        code,
 		SecondsLeft: secondsLeft,
@@ -560,8 +564,10 @@ func (a *App) List(
 			filtered = append(filtered, p)
 		}
 	}
-	a.writeAudit(ctx, audit.ActionList, orgPath(org), d, audit.ResultOK,
-		fmt.Sprintf("%d of %d entries visible", len(filtered), len(paths)))
+	if err := a.auditRead(ctx, audit.ActionList, orgPath(org), d,
+		fmt.Sprintf("%d of %d entries visible", len(filtered), len(paths))); err != nil {
+		return nil, err
+	}
 	return filtered, nil
 }
 
@@ -624,8 +630,10 @@ func (a *App) BrowseDetailed(
 		)
 		return nil, err
 	}
-	a.writeAudit(ctx, audit.ActionListDetail, orgPath(org), d, audit.ResultOK,
-		fmt.Sprintf("%d entries", len(entries)))
+	if err := a.auditRead(ctx, audit.ActionListDetail, orgPath(org), d,
+		fmt.Sprintf("%d entries", len(entries))); err != nil {
+		return nil, err
+	}
 	return entries, nil
 }
 
@@ -797,8 +805,10 @@ func (a *App) BrowseDetailedPaths(
 		)
 		return nil, err
 	}
-	a.writeAudit(ctx, audit.ActionListDetail, target, d, audit.ResultOK,
-		fmt.Sprintf("%d of %d changed entries", len(entries), len(paths)))
+	if err := a.auditRead(ctx, audit.ActionListDetail, target, d,
+		fmt.Sprintf("%d of %d changed entries", len(entries), len(paths))); err != nil {
+		return nil, err
+	}
 	return entries, nil
 }
 
@@ -870,7 +880,9 @@ func (a *App) Inspect(
 		a.writeAudit(ctx, audit.ActionListDetail, path, d, audit.ResultError, err.Error())
 		return nil, err
 	}
-	a.writeAudit(ctx, audit.ActionListDetail, path, d, audit.ResultOK, decision.MatchedRule)
+	if err := a.auditRead(ctx, audit.ActionListDetail, path, d, decision.MatchedRule); err != nil {
+		return nil, err
+	}
 	return e, nil
 }
 
@@ -914,7 +926,10 @@ func (a *App) History(
 		a.writeAudit(ctx, audit.ActionHistory, path, d, audit.ResultError, err.Error())
 		return nil, err
 	}
-	a.writeAudit(ctx, audit.ActionHistory, path, d, audit.ResultOK, fmt.Sprintf("%d revisions", len(revs)))
+	if err := a.auditRead(ctx, audit.ActionHistory, path, d,
+		fmt.Sprintf("%d revisions", len(revs))); err != nil {
+		return nil, err
+	}
 	return revs, nil
 }
 
@@ -999,8 +1014,10 @@ func (a *App) searchWith(
 		a.writeAudit(ctx, audit.ActionSearch, p, d, audit.ResultDenied, reason)
 	}
 	total := len(allowed) + len(denied)
-	a.writeAudit(ctx, audit.ActionSearch, "", d, audit.ResultOK,
-		fmt.Sprintf("%s %d of %d visible", searchAuditMetadata(query), len(allowed), total))
+	if err := a.auditRead(ctx, audit.ActionSearch, "", d,
+		fmt.Sprintf("%s %d of %d visible", searchAuditMetadata(query), len(allowed), total)); err != nil {
+		return nil, err
+	}
 	return allowed, nil
 }
 
@@ -1113,10 +1130,12 @@ func (a *App) searchObserved(
 		)
 	}
 	total := len(allowed) + len(denied)
-	a.writeAudit(
-		ctx, audit.ActionSearch, "", d, audit.ResultOK,
+	if err := a.auditRead(
+		ctx, audit.ActionSearch, "", d,
 		fmt.Sprintf("%s %d of %d visible", searchAuditMetadata(query), len(allowed), total),
-	)
+	); err != nil {
+		return nil, err
+	}
 	return allowed, nil
 }
 
@@ -1441,7 +1460,9 @@ func (a *App) SearchByDomain(
 		fuzzy,
 		includeSimilar,
 	)
-	a.writeAudit(ctx, audit.ActionSearch, "", d, audit.ResultOK, reason)
+	if err := a.auditRead(ctx, audit.ActionSearch, "", d, reason); err != nil {
+		return nil, nil, err
+	}
 	return matches, similar, nil
 }
 
@@ -1514,9 +1535,9 @@ func (a *App) AuditMCPStart(ctx context.Context) {
 	a.writeAudit(ctx, audit.ActionMCPStart, "", d, audit.ResultOK, "stdio")
 }
 
-func (a *App) writeAudit(ctx context.Context, action, path string, d caller.Detail, result, reason string) {
+func (a *App) writeAudit(ctx context.Context, action, path string, d caller.Detail, result, reason string) error {
 	if a.Audit == nil {
-		return
+		return nil
 	}
 	detail, _ := json.Marshal(d)
 	org := ""
@@ -1525,7 +1546,7 @@ func (a *App) writeAudit(ctx context.Context, action, path string, d caller.Deta
 	} else if strings.HasPrefix(path, "org=") {
 		org = strings.TrimPrefix(path, "org=")
 	}
-	_, _ = a.Audit.Write(ctx, audit.Entry{
+	_, err := a.Audit.Write(ctx, audit.Entry{
 		Action:      action,
 		SecretPath:  path,
 		Org:         org,
@@ -1534,6 +1555,25 @@ func (a *App) writeAudit(ctx context.Context, action, path string, d caller.Deta
 		Result:      result,
 		Reason:      reason,
 	})
+	return err
+}
+
+// ErrAuditWriteFailed: a read succeeded but its audit row was not written.
+// The result is withheld from every caller kind so no read goes unlogged
+// (#127, decisions.md 2026-12-13).
+var ErrAuditWriteFailed = errors.New("audit write failed: result withheld")
+
+// auditRead writes the ok row of a read and fails the read when that row
+// is lost. AI callers get the bare sentinel: the cause may name local paths.
+func (a *App) auditRead(ctx context.Context, action, path string, d caller.Detail, reason string) error {
+	err := a.writeAudit(ctx, action, path, d, audit.ResultOK, reason)
+	if err == nil {
+		return nil
+	}
+	if d.Kind == caller.KindAI {
+		return ErrAuditWriteFailed
+	}
+	return fmt.Errorf("%w: %v", ErrAuditWriteFailed, err)
 }
 
 // orgPath encodes an org-only audit target.

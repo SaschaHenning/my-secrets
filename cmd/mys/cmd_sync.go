@@ -1527,29 +1527,62 @@ func syncPullCmd(requester *string) *cobra.Command {
 			if len(cfg.Remotes) == 0 {
 				return fmt.Errorf("keine Sync-Konfiguration — `mys sync setup` zuerst ausführen")
 			}
-			runner := syncpkg.ExecRunner{}
-			for _, r := range cfg.Remotes {
-				fmt.Fprintf(cmd.OutOrStdout(), "← pull %s (%s)\n", r.Mount, r.URL)
-				out, err := syncpkg.GopassGitPull(ctx, runner, r.Mount)
-				if len(out) > 0 {
-					fmt.Fprintln(cmd.OutOrStdout(), strings.TrimRight(string(out), "\n"))
-				}
-				if err != nil {
-					writeSyncAudit(ctx, *requester, actionSyncPull, r.Mount, audit.ResultError, err.Error())
-					return err
-				}
-				cfg.MarkSynced(r.Mount, time.Now())
-				writeSyncAudit(ctx, *requester, actionSyncPull, r.Mount, audit.ResultOK,
-					fmt.Sprintf("remote=%s", r.URL))
-			}
-			path, _ := syncpkg.DefaultPath()
-			if err := syncpkg.Save(path, cfg); err != nil {
-				return err
-			}
-			return nil
+			return runSyncPull(
+				ctx, cmd.OutOrStdout(), cfg, syncpkg.ExecRunner{},
+				func(ctx context.Context, mount, result, reason string) {
+					writeSyncAudit(ctx, *requester, actionSyncPull, mount, result, reason)
+				},
+				func(cfg *syncpkg.Config) error {
+					path, _ := syncpkg.DefaultPath()
+					return syncpkg.Save(path, cfg)
+				},
+			)
 		},
 	}
 	return c
+}
+
+// runSyncPull holds the exclusive lock anchor for the whole pull loop: a
+// pull rewrites store files and shared policy, and a reader holding the
+// shared lease must never see a half-pulled tree (#126).
+func runSyncPull(
+	ctx context.Context,
+	out io.Writer,
+	cfg *syncpkg.Config,
+	runner syncpkg.Runner,
+	writeAudit func(ctx context.Context, mount, result, reason string),
+	save func(*syncpkg.Config) error,
+) error {
+	lockedCtx, release, err := lockanchor.AcquireContext(ctx)
+	if err != nil {
+		return fmt.Errorf("acquire access lock anchor: %w", err)
+	}
+	pullErr := pullRemotes(lockedCtx, out, cfg, runner, writeAudit, save)
+	return errors.Join(pullErr, release())
+}
+
+func pullRemotes(
+	ctx context.Context,
+	out io.Writer,
+	cfg *syncpkg.Config,
+	runner syncpkg.Runner,
+	writeAudit func(ctx context.Context, mount, result, reason string),
+	save func(*syncpkg.Config) error,
+) error {
+	for _, r := range cfg.Remotes {
+		fmt.Fprintf(out, "← pull %s (%s)\n", r.Mount, r.URL)
+		pulled, err := syncpkg.GopassGitPull(ctx, runner, r.Mount)
+		if len(pulled) > 0 {
+			fmt.Fprintln(out, strings.TrimRight(string(pulled), "\n"))
+		}
+		if err != nil {
+			writeAudit(ctx, r.Mount, audit.ResultError, err.Error())
+			return err
+		}
+		cfg.MarkSynced(r.Mount, time.Now())
+		writeAudit(ctx, r.Mount, audit.ResultOK, fmt.Sprintf("remote=%s", r.URL))
+	}
+	return save(cfg)
 }
 
 func syncStatusCmd() *cobra.Command {
