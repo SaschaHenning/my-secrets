@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -25,6 +26,16 @@ func (runner signalingRunner) Run(
 }
 
 func TestSyncPullWaitsForSharedReadLease(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	// A save that waited on the pull's own lease fails fast, not after 2m.
+	t.Setenv(lockanchor.WaitTimeoutEnv, "2s")
+	configPath := filepath.Join(t.TempDir(), "sync.json")
+	cfg := &syncpkg.Config{Remotes: []syncpkg.StoreRemote{{
+		Mount: "private", URL: "/remotes/private.git",
+	}}}
+	if err := syncpkg.Save(configPath, cfg); err != nil {
+		t.Fatalf("seed config: %v", err)
+	}
 	readRelease, err := lockanchor.AcquireShared(context.Background())
 	if err != nil {
 		t.Fatalf("acquire read lease: %v", err)
@@ -37,11 +48,7 @@ func TestSyncPullWaitsForSharedReadLease(t *testing.T) {
 	}()
 
 	runner := signalingRunner{called: make(chan struct{}, 1)}
-	cfg := &syncpkg.Config{Remotes: []syncpkg.StoreRemote{{
-		Mount: "private", URL: "/remotes/private.git",
-	}}}
 	var audited []string
-	saved := false
 	done := make(chan error, 1)
 	go func() {
 		done <- runSyncPull(
@@ -49,7 +56,7 @@ func TestSyncPullWaitsForSharedReadLease(t *testing.T) {
 			func(_ context.Context, mount, result, _ string) {
 				audited = append(audited, mount+":"+result)
 			},
-			func(*syncpkg.Config) error { saved = true; return nil },
+			func(cfg *syncpkg.Config) error { return syncpkg.Save(configPath, cfg) },
 		)
 	}()
 
@@ -73,7 +80,11 @@ func TestSyncPullWaitsForSharedReadLease(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("pull did not run after the read lease was released")
 	}
-	if !saved || len(audited) != 1 || audited[0] != "private:ok" {
-		t.Fatalf("saved=%v audited=%v, want saved and one ok row", saved, audited)
+	if len(audited) != 1 || audited[0] != "private:ok" {
+		t.Fatalf("audited=%v, want one ok row", audited)
+	}
+	stored, err := syncpkg.Load(configPath)
+	if err != nil || stored.Remotes[0].LastSync.IsZero() {
+		t.Fatalf("saved config = %+v, %v; want last sync recorded", stored, err)
 	}
 }

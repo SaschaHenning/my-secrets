@@ -1544,7 +1544,8 @@ func syncPullCmd(requester *string) *cobra.Command {
 
 // runSyncPull holds the exclusive lock anchor for the whole pull loop: a
 // pull rewrites store files and shared policy, and a reader holding the
-// shared lease must never see a half-pulled tree (#126).
+// shared lease must never see a half-pulled tree (#126). save runs after
+// the release: syncpkg.Save takes the anchor itself and would wait on us.
 func runSyncPull(
 	ctx context.Context,
 	out io.Writer,
@@ -1557,8 +1558,11 @@ func runSyncPull(
 	if err != nil {
 		return fmt.Errorf("acquire access lock anchor: %w", err)
 	}
-	pullErr := pullRemotes(lockedCtx, out, cfg, runner, writeAudit, save)
-	return errors.Join(pullErr, release())
+	pullErr := pullRemotes(lockedCtx, out, cfg, runner, writeAudit)
+	if err := errors.Join(pullErr, release()); err != nil {
+		return err
+	}
+	return save(cfg)
 }
 
 func pullRemotes(
@@ -1567,7 +1571,6 @@ func pullRemotes(
 	cfg *syncpkg.Config,
 	runner syncpkg.Runner,
 	writeAudit func(ctx context.Context, mount, result, reason string),
-	save func(*syncpkg.Config) error,
 ) error {
 	for _, r := range cfg.Remotes {
 		fmt.Fprintf(out, "← pull %s (%s)\n", r.Mount, r.URL)
@@ -1582,7 +1585,7 @@ func pullRemotes(
 		cfg.MarkSynced(r.Mount, time.Now())
 		writeAudit(ctx, r.Mount, audit.ResultOK, fmt.Sprintf("remote=%s", r.URL))
 	}
-	return save(cfg)
+	return nil
 }
 
 func syncStatusCmd() *cobra.Command {

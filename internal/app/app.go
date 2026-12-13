@@ -1488,7 +1488,15 @@ func (a *App) DoctorRotationEntries(
 	if err != nil {
 		return nil, err
 	}
-	return operation.decryptBatch(ctx, paths, "doctor_rotation")
+	entries, err = operation.decryptBatch(ctx, paths, "doctor_rotation")
+	if err != nil {
+		return nil, err
+	}
+	if err := a.auditRead(ctx, audit.ActionListDetail, "", d,
+		fmt.Sprintf("doctor rotation %d entries", len(entries))); err != nil {
+		return nil, err
+	}
+	return entries, nil
 }
 
 // AuditInit records a one-time init event.
@@ -1558,19 +1566,23 @@ func (a *App) writeAudit(ctx context.Context, action, path string, d caller.Deta
 	return err
 }
 
-// ErrAuditWriteFailed: a read succeeded but its audit row was not written.
-// The result is withheld from every caller kind so no read goes unlogged
-// (#127, decisions.md 2026-12-13).
+// ErrAuditWriteFailed: a read succeeded but its audit row was not written
+// (or no audit log is open). The result is withheld from every caller kind
+// so no read goes unlogged (#127, decisions.md 2026-12-13).
 var ErrAuditWriteFailed = errors.New("audit write failed: result withheld")
 
 // auditRead writes the ok row of a read and fails the read when that row
-// is lost. AI callers get the bare sentinel: the cause may name local paths.
+// is lost. Only humans get the cause: it may name local paths, and a
+// script may run on behalf of an AI.
 func (a *App) auditRead(ctx context.Context, action, path string, d caller.Detail, reason string) error {
+	if a.Audit == nil {
+		return ErrAuditWriteFailed
+	}
 	err := a.writeAudit(ctx, action, path, d, audit.ResultOK, reason)
 	if err == nil {
 		return nil
 	}
-	if d.Kind == caller.KindAI {
+	if d.Kind != caller.KindHuman {
 		return ErrAuditWriteFailed
 	}
 	return fmt.Errorf("%w: %v", ErrAuditWriteFailed, err)

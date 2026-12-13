@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -131,6 +132,9 @@ func runLs(ctx context.Context, a *app.App, out io.Writer, opt lsOptions) error 
 
 	for _, p := range paths {
 		e, err := a.Get(ctx, p)
+		if errors.Is(err, app.ErrAuditWriteFailed) {
+			return err
+		}
 		if err != nil {
 			continue
 		}

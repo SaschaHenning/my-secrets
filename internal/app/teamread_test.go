@@ -1767,6 +1767,7 @@ func TestSharedReadGate_HumanFinalizesAfterMiddleTimeout(t *testing.T) {
 	runtime.finalizeTimeout = 20 * time.Millisecond
 	app := &App{
 		Store:     appStore,
+		Audit:     testAuditLog(t),
 		Policy:    allowPolicy("**"),
 		Stderr:    stderr,
 		teamReads: runtimeWithInjectedStore(runtime, appStore),
@@ -2877,6 +2878,7 @@ func TestSharedReadGate_SearchDeniesPathAddedAfterAuthorization(t *testing.T) {
 	)
 	app := &App{
 		Store:     searchStore,
+		Audit:     testAuditLog(t),
 		Policy:    allowPolicy("**"),
 		teamReads: runtimeWithInjectedStore(runtime, searchStore),
 	}
@@ -3075,4 +3077,15 @@ func TestBrowseDetailed_CancelBetweenChunksReturnsNothing(t *testing.T) {
 	if got != nil {
 		t.Fatalf("partial entries returned: %d", len(got))
 	}
+}
+
+// testAuditLog opens a throwaway audit DB: reads fail closed without one.
+func testAuditLog(t *testing.T) *audit.Log {
+	t.Helper()
+	log, err := audit.Open(filepath.Join(t.TempDir(), "audit.sqlite"))
+	if err != nil {
+		t.Fatalf("open audit: %v", err)
+	}
+	t.Cleanup(func() { _ = log.Close() })
+	return log
 }

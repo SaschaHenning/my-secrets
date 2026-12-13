@@ -42,6 +42,22 @@ func TestReadsWithholdResultWhenAuditWriteFails(t *testing.T) {
 	if !errors.Is(err, ErrAuditWriteFailed) || inspected != nil {
 		t.Fatalf("Inspect = %v, %v; want nil and ErrAuditWriteFailed", inspected, err)
 	}
+	browsed, err := a.BrowseDetailed(ctx, "jasp")
+	if !errors.Is(err, ErrAuditWriteFailed) || browsed != nil {
+		t.Fatalf("BrowseDetailed = %d entries, %v; want nil and ErrAuditWriteFailed", len(browsed), err)
+	}
+	doctor, err := a.DoctorRotationEntries(ctx)
+	if !errors.Is(err, ErrAuditWriteFailed) || doctor != nil {
+		t.Fatalf("DoctorRotationEntries = %d entries, %v; want nil and ErrAuditWriteFailed", len(doctor), err)
+	}
+}
+
+func TestReadsWithoutAuditLogFailClosed(t *testing.T) {
+	a, _ := appWithFake(t, "fullaccess", sampleEntries()...)
+	a.Audit = nil
+	if e, err := a.Get(context.Background(), "jasp/github"); !errors.Is(err, ErrAuditWriteFailed) || e != nil {
+		t.Fatalf("Get without audit log = %v, %v; want ErrAuditWriteFailed", e, err)
+	}
 }
 
 func TestAuditReadErrorTextByCallerKind(t *testing.T) {
@@ -52,6 +68,10 @@ func TestAuditReadErrorTextByCallerKind(t *testing.T) {
 	aiErr := a.auditRead(ctx, audit.ActionGet, "jasp/x", caller.Detail{Kind: caller.KindAI}, "r")
 	if aiErr != ErrAuditWriteFailed {
 		t.Fatalf("AI error = %v, want the bare sentinel", aiErr)
+	}
+	scriptErr := a.auditRead(ctx, audit.ActionGet, "jasp/x", caller.Detail{Kind: caller.KindScript}, "r")
+	if scriptErr != ErrAuditWriteFailed {
+		t.Fatalf("script error = %v, want the bare sentinel", scriptErr)
 	}
 	humanErr := a.auditRead(ctx, audit.ActionGet, "jasp/x", caller.Detail{Kind: caller.KindHuman}, "r")
 	if !errors.Is(humanErr, ErrAuditWriteFailed) || humanErr == ErrAuditWriteFailed ||

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -175,6 +176,9 @@ func runBwPush(ctx context.Context, a *app.App, c *bw.Client, stdin io.Reader, s
 			continue
 		}
 		e, err := a.Get(ctx, p)
+		if errors.Is(err, app.ErrAuditWriteFailed) {
+			return err
+		}
 		if err != nil {
 			fmt.Fprintf(stderr, "skip %s: %v\n", p, err)
 			continue

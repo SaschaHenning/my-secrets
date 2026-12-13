@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -84,6 +85,9 @@ func runBwExport(ctx context.Context, a *app.App, stdout, stderr io.Writer, org,
 	entries := make([]*store.Entry, 0, len(paths))
 	for _, p := range paths {
 		e, err := a.Get(ctx, p)
+		if errors.Is(err, app.ErrAuditWriteFailed) {
+			return err
+		}
 		if err != nil {
 			fmt.Fprintf(stderr, "skip %s: %v\n", p, err)
 			continue

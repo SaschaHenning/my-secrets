@@ -14,7 +14,6 @@ import (
 	"github.com/SaschaHenning/my-secrets/internal/audit"
 	"github.com/SaschaHenning/my-secrets/internal/bw"
 	"github.com/SaschaHenning/my-secrets/internal/caller"
-	"github.com/SaschaHenning/my-secrets/internal/lockanchor"
 	"github.com/SaschaHenning/my-secrets/internal/store"
 	syncpkg "github.com/SaschaHenning/my-secrets/internal/sync"
 	"github.com/spf13/cobra"
@@ -205,13 +204,9 @@ func runBwImport(ctx context.Context, a *app.App, c *bw.Client, stdin io.Reader,
 		); err != nil {
 			return fail("shared mount validation", err)
 		}
-		// The pull rewrites store files: readers must not see it half done.
-		release, err := lockanchor.Acquire(ctx)
-		if err != nil {
-			return fail("shared pull lock", err)
-		}
-		_, pullErr := syncpkg.GopassGitPull(ctx, opts.SyncRunner, opts.Mount)
-		if err := errors.Join(pullErr, release()); err != nil {
+		if _, err := syncpkg.GopassGitPull(
+			ctx, opts.SyncRunner, opts.Mount,
+		); err != nil {
 			return fail("shared pull", err)
 		}
 	}
@@ -262,6 +257,11 @@ func runBwImport(ctx context.Context, a *app.App, c *bw.Client, stdin io.Reader,
 			continue
 		}
 		e, err := a.Get(ctx, p)
+		// A withheld read would look like a missing entry and get
+		// overwritten as NEW: stop the whole import instead.
+		if errors.Is(err, app.ErrAuditWriteFailed) {
+			return fail("store read", err)
+		}
 		if err != nil {
 			fmt.Fprintf(stderr, "skip %s: %v\n", p, err)
 			continue
