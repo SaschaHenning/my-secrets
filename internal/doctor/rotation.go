@@ -14,9 +14,11 @@ package doctor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/SaschaHenning/my-secrets/internal/app"
 	"github.com/SaschaHenning/my-secrets/internal/rotation"
 	"github.com/SaschaHenning/my-secrets/internal/store"
 )
@@ -104,6 +106,12 @@ func SetRotationNow(fn func() time.Time) func() time.Time {
 func CheckRotationOverdue(ctx context.Context) Check {
 	c := Check{ID: "rotation-overdue", Label: "rotation reminders"}
 	entries, err := activeRotationProvider(ctx).Entries(ctx)
+	if errors.Is(err, app.ErrAuditWriteFailed) {
+		c.Status = StatusWarn
+		c.Message = "audit log not writable, entries withheld"
+		c.Remedy = "check the audit database (disk space, permissions)"
+		return c
+	}
 	if err != nil {
 		c.Status = StatusWarn
 		c.Message = "store cannot be enumerated without gpg"

@@ -257,6 +257,11 @@ func runBwImport(ctx context.Context, a *app.App, c *bw.Client, stdin io.Reader,
 			continue
 		}
 		e, err := a.Get(ctx, p)
+		// A withheld read would look like a missing entry and get
+		// overwritten as NEW: stop the whole import instead.
+		if errors.Is(err, app.ErrAuditWriteFailed) {
+			return fail("store read", err)
+		}
 		if err != nil {
 			fmt.Fprintf(stderr, "skip %s: %v\n", p, err)
 			continue

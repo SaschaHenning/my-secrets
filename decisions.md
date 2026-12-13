@@ -82,3 +82,29 @@ unbegrenzt zu warten. MCP-Suchen sind auf 10 s begrenzt, daher selten.
 Verworfen: (a) Sperre zwischen einzelnen Entschlüsselungen freigeben — zerreißt den
 Team-Audit-Snapshot, der für die ganze Suche gilt; (b) nur ein Timeout auf die Suche —
 blockiert `get` weiter bis zum Timeout.
+
+## 2026-12-13 — `sync pull` nimmt die Sperre exklusiv, verlorene Lese-Audits halten das Ergebnis zurück (#126, #127)
+
+`mys sync pull` hält den Lock-Anker exklusiv, solange `git pull` den Store umschreibt.
+Ein Leser sieht so nie einen halb gezogenen Baum. Die Sync-Konfiguration wird erst nach
+der Freigabe gespeichert, weil `syncpkg.Save` den Anker selbst nimmt. `mys bw-import`
+hält beim Shared-Pull schon die Mount-Sperre auf demselben Anker. Ein langer Pull lässt
+Leser warten, höchstens bis `MYS_LOCK_WAIT_TIMEOUT`.
+
+Jede lesende Operation (`get`, TOTP, `ls`, Browse, Inspect, History, Suchen, Doctor-Rotation)
+gibt ihr Ergebnis nur zurück, wenn ihre `ok`-Zeile im lokalen Audit steht. Scheitert der
+Write oder ist kein Audit offen, endet der Aufruf mit `ErrAuditWriteFailed`, für alle
+Aufrufer-Arten, auch Menschen: „jeder Zugriff wird protokolliert“ ist das Kernversprechen
+von mys, und ein kaputtes Audit soll sofort auffallen statt still Lücken zu bilden. Nur
+Menschen sehen die Ursache; KI und Skripte bekommen den festen Text, weil die Ursache
+lokale Pfade nennen kann. Schleifen über viele Einträge (`ls`-Filter, bw-export/-push/-import)
+brechen bei diesem Fehler ab, statt den Eintrag zu überspringen: bw-import hätte einen
+übersprungenen Eintrag sonst als neu überschrieben. Schreibende Operationen bleiben
+best-effort: die Änderung ist zu dem Zeitpunkt schon im Store.
+
+Bewusst anders bleibt das signierte Team-Audit (2026-07-24): dort scheitern nur KI-Lesezugriffe
+hart, Menschen bekommen eine Warnung. Das Team-Audit ist ein Git-Ledger mit Netzwerk-Push und
+nach eigener Entscheidung advisory; das lokale Audit trägt die Garantie.
+
+Verworfen: (a) Menschen nur warnen — eine Warnung auf stderr geht in Skripten und der
+Web-UI verloren; (b) bei Audit-Fehler eine Ersatzzeile schreiben — dieselbe DB ist kaputt.
