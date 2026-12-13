@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SaschaHenning/my-secrets/internal/app"
 	"github.com/SaschaHenning/my-secrets/internal/store"
 )
 
@@ -113,6 +114,14 @@ func TestCheckRotationOverdue_WarnOnProviderError(t *testing.T) {
 	}
 	if !strings.Contains(c.Message, "gpg") {
 		t.Errorf("message should mention gpg, got %q", c.Message)
+	}
+}
+
+func TestCheckRotationOverdue_AuditLossIsNotBlamedOnGPG(t *testing.T) {
+	withRotationProvider(t, nil, app.ErrAuditWriteFailed, time.Now().UTC())
+	c := CheckRotationOverdue(context.Background())
+	if c.Status != StatusWarn || !strings.Contains(c.Message, "audit") {
+		t.Fatalf("got %s %q, want WARN naming the audit log", c.Status, c.Message)
 	}
 }
 
